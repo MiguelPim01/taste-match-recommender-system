@@ -218,7 +218,9 @@ class Projector:
 
     def _measure_lag(self, consumer: Consumer) -> None:
         """Messages still to project: high watermark minus position, summed over the assigned partitions.
-        Until a partition delivers something its position is unknown, so the committed offset stands in."""
+        Until a partition delivers something its position is unknown, so the committed offset stands in.
+        The high watermark is the one each fetch already brings: asking the brokers takes one round trip per
+        partition, seconds in all, and this thread would stop projecting meanwhile."""
         assignment = consumer.assignment()
         if not assignment:
             return
@@ -227,7 +229,9 @@ class Projector:
                          for item in consumer.committed(assignment, timeout=2)}
             total = 0
             for partition in consumer.position(assignment):
-                low, high = consumer.get_watermark_offsets(partition, timeout=2, cached=False)
+                low, high = consumer.get_watermark_offsets(partition, cached=True)
+                if high < 0:
+                    continue  # nada buscado dessa partição ainda
                 offset = partition.offset if partition.offset >= 0 else committed.get((partition.topic, partition.partition), -1)
                 total += max(0, high - (offset if offset >= 0 else low))
             self.lag = total

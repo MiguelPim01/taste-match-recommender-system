@@ -34,6 +34,7 @@ export function Dashboard() {
   const [tickets, setTickets] = useState<TicketData[]>([]);
   const [retrain, setRetrain] = useState<Retrain>({ state: "idle" });
   const lastLoad = useRef(0);
+  const pendingLoad = useRef<number | undefined>(undefined);
 
   const load = useCallback(() => {
     lastLoad.current = Date.now();
@@ -46,14 +47,23 @@ export function Dashboard() {
   useEffect(() => {
     load();
     const timer = window.setInterval(load, 15000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(pendingLoad.current);
+    };
   }, [load]);
 
   useLiveEvent("activity", (event) => {
     const receivedAt = new Date().toISOString();
     const arrived = [...event.recent].reverse().map((item) => ({ ...item, received_at: receivedAt }));
     setTickets((current) => [...arrived, ...current.filter((ticket) => !arrived.some((item) => item.event_id === ticket.event_id))].slice(0, 14));
-    if (Date.now() - lastLoad.current > 2000) load();
+    // At most one reload per second, and the last summary of a burst is never dropped.
+    if (pendingLoad.current === undefined) {
+      pendingLoad.current = window.setTimeout(() => {
+        pendingLoad.current = undefined;
+        load();
+      }, Math.max(0, lastLoad.current + 1000 - Date.now()));
+    }
   });
   useLiveEvent("retrain.requested", (event) => {
     setRetrain((step) => (step.state === "requested" && step.eventId === event.event_id ? { state: "training" } : step));

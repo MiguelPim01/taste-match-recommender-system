@@ -190,7 +190,7 @@ backend/
 │   ├── seed.py            catalog.json e perfis do manifesto
 │   ├── kafka/producer.py  acks=all, idempotente, espera a entrega
 │   ├── kafka/projector.py tópicos → interactions e ratings, offset depois do commit
-│   ├── realtime/hub.py    filas SSE por aba e resumo de atividade a cada 5 s
+│   ├── realtime/hub.py    filas SSE por aba e resumo de atividade a cada 1 s
 │   └── routes/            users, restaurants, interactions, me, stream, dashboard, health
 └── tests/                 rotas, contrato, projeção e hub, com um Kafka falso
 ```
@@ -297,7 +297,7 @@ Os passos 2 a 4 já existem, e o 3 é o evento complexo. O backend entra no come
 | --- | --- | --- | --- |
 | `ready` | quem abriu a conexão | a própria conexão, para o app saber que está ouvindo | 2 ✓ |
 | `interaction.recorded` | todas as abas do perfil que fez a ação | o projetor viu o evento nos tópicos primitivos | 2 ✓ |
-| `activity` | todas as abas | contagem por tipo e os últimos eventos dos 5 s anteriores; só sai se houve evento | 2 ✓ |
+| `activity` | todas as abas | contagem por tipo e os últimos eventos do segundo anterior; só sai se houve evento | 2 ✓ |
 | `recommendations.updated` | todas as abas do dono da lista | `user-recommendations`, só quando a lista muda | 3 ✓ |
 | `retrain.requested` | todas as abas | `recommender-retrain`: quem pediu, se foi forçado e o total observado | 4 ✓ |
 | `model.ready` | todas as abas | `recommender-ready`: modelo novo em uso, com NDCG@10 e total de eventos usados | 4 ✓ |

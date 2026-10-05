@@ -54,7 +54,7 @@ class Hub:
             self._broadcast(ServerSentEvent(event="activity",
                                             data={"interval_s": interval_s, "counts": counts, "recent": recent}))
 
-    async def run_activity(self, interval_s: float = 5.0) -> None:
+    async def run_activity(self, interval_s: float = 1.0) -> None:
         while True:
             await asyncio.sleep(interval_s)
             self.flush_activity(interval_s)
