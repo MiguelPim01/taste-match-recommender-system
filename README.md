@@ -28,7 +28,7 @@ docker compose up --build -d
 | [http://localhost:8085](http://localhost:8085) | Kafka UI: brokers, tópicos, mensagens e consumer groups |
 | [http://localhost:5000](http://localhost:5000) | MLflow: métricas e pacotes de cada modelo |
 
-O primeiro treino começa depois da carga inicial de 100 usuários e 300 restaurantes; a reprodução posterior do Yelp alimenta os retreinos, um a cada 300 eventos novos. Para acompanhar a carga e o treino:
+O primeiro treino começa depois da carga inicial de 100 usuários e 300 restaurantes; a reprodução posterior do Yelp alimenta os retreinos, um a cada 300 eventos novos. O Yelp só é publicado no Kafka no primeiro `up`; nos seguintes, a carga e a reprodução terminam sem reenviar nada, e uma reprodução interrompida continua de onde parou. Para acompanhar a carga e o treino:
 
 ```bash
 docker compose logs -f yelp-sample yelp-seed-replay recommender-worker

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from time import sleep
 
@@ -56,15 +57,21 @@ def publish_all(client: Producer, topic: str, messages: list[tuple[str, dict]]) 
         raise RuntimeError(f"Falha ao publicar em {topic}: {errors[:3]}")
 
 
-def replay(path: Path, interval_ms: int = 0) -> dict[str, int]:
+def replay(path: Path, interval_ms: int = 0, start: int = 0,
+           on_published: Callable[[int], None] | None = None) -> dict[str, int]:
+    """Publish the file from line start + 1; on_published gets each line number after Kafka acknowledges it."""
     client = producer()
     counts = {topic: 0 for topic in TOPICS.values()}
     with path.open(encoding="utf-8") as source:
-        for line in source:
+        for number, line in enumerate(source, start=1):
+            if number <= start:
+                continue
             event = json.loads(line)
             topic = TOPICS[event["type"]]
             publish(client, topic, event["user_id"], event)
             counts[topic] += 1
+            if on_published:
+                on_published(number)
             if interval_ms:
                 sleep(interval_ms / 1000)
     return counts

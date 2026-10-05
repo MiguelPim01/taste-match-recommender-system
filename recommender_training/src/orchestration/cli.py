@@ -10,6 +10,7 @@ import os
 import tempfile
 import time
 from datetime import datetime, timezone
+from collections.abc import Callable
 from pathlib import Path
 
 import mlflow
@@ -230,6 +231,29 @@ def _wait_for_seed(count_by_topic: dict[str, int]) -> None:
     raise TimeoutError(f"Consumidores não finalizaram carga: esperado={expected}, atual={counts(MATRICES)}")
 
 
+def _seed_published() -> bool:
+    """An earlier run already loaded the seed into the matrices; replaying it would only repeat event_ids."""
+    marker = RUNTIME / "seed.complete"
+    if not marker.exists():
+        return False
+    expected = json.loads(marker.read_text(encoding="utf-8"))
+    actual = counts(MATRICES)
+    return bool(actual) and all(actual.get(signal, 0) >= required for signal, required in expected.items())
+
+
+def _live_progress() -> tuple[int, Callable[[int], None]]:
+    """Lines of live.jsonl already published, so a restart resumes the replay instead of starting over."""
+    path = RUNTIME / "live.progress"
+    start = int(path.read_text(encoding="utf-8")) if path.exists() else 0
+
+    def save(number: int) -> None:
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(str(number), encoding="utf-8")
+        temporary.replace(path)
+
+    return start, save
+
+
 def _wait_for_champion() -> None:
     while True:
         state = _state()
@@ -265,14 +289,26 @@ def main() -> None:
         sample = prepare(YELP, RUNTIME / "sample")
         LOG.info("Amostra pronta: %d usuários, %d restaurantes, %d reviews iniciais, %d posteriores",
                  len(sample["users"]), len(sample["restaurants"]), sample["seed_reviews"], sample["live_reviews"])
-    elif args.command == "replay":
-        if args.split == "live":
-            _wait_for_champion()
-        result = replay(RUNTIME / "sample" / f"{args.split}.jsonl",
-                        int(os.getenv("LIVE_REPLAY_INTERVAL_MS", "200")) if args.split == "live" else 0)
+    elif args.command == "replay" and args.split == "seed":
+        if _seed_published():
+            LOG.info("Carga inicial já está nas matrizes; nada a publicar")
+            return
+        result = replay(RUNTIME / "sample" / "seed.jsonl")
         LOG.info("Eventos publicados: %s", result)
-        if args.split == "seed":
-            _wait_for_seed(result)
+        _wait_for_seed(result)
+    elif args.command == "replay":
+        path = RUNTIME / "sample" / "live.jsonl"
+        start, save = _live_progress()
+        with path.open(encoding="utf-8") as source:
+            total = sum(1 for _ in source)
+        if start >= total:
+            LOG.info("Replay posterior já publicou as %d linhas; nada a publicar", total)
+            return
+        _wait_for_champion()
+        if start:
+            LOG.info("Retomando o replay posterior na linha %d de %d", start + 1, total)
+        result = replay(path, int(os.getenv("LIVE_REPLAY_INTERVAL_MS", "200")), start, save)
+        LOG.info("Eventos publicados: %s", result)
     elif args.command == "monitor":
         monitor()
     elif args.command == "worker":
