@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, newActionKey, type Dashboard as DashboardData } from "../api";
 import { Meter, MinuteColumns, ModelTrend } from "../components/charts";
 import { Icon } from "../components/Icon";
+import { LoadTest } from "../components/LoadTest";
 import { TicketRail, type TicketData } from "../components/Tickets";
 import { REQUEST_SOURCE, formatClock, formatInteger, formatMetric, formatShortClock, plural } from "../format";
 import { useLiveEvent } from "../live";
@@ -136,6 +137,7 @@ export function Dashboard() {
           <h2 id="rail-heading">Comandas chegando</h2>
           <p className="quiet">Os últimos eventos que o backend leu dos tópicos; os novos entram pela esquerda.</p>
         </div>
+        <LoadTest />
         <TicketRail tickets={rail} />
       </section>
 

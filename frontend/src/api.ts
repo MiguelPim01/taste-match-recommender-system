@@ -109,6 +109,17 @@ export interface Dashboard {
   recent_events: RecentEvent[];
 }
 
+export interface LoadStatus {
+  running: boolean;
+  events_per_second: number;
+  max_seconds: number;
+  published: number;
+  failed: number;
+  started_at: string | null;
+  elapsed_s: number;
+  last_error: string | null;
+}
+
 export interface RecentEvent {
   event_id: string;
   type: string;
@@ -229,4 +240,7 @@ export const api = {
   dashboard: () => request<Dashboard>("/api/dashboard"),
   retrain: (key: string) =>
     request<{ event_id: string }>("/api/admin/retrain", { method: "POST", headers: keyed(key) }),
+  loadStatus: () => request<LoadStatus>("/api/admin/load"),
+  startLoad: () => request<LoadStatus>("/api/admin/load", { method: "POST" }),
+  stopLoad: () => request<LoadStatus>("/api/admin/load", { method: "DELETE" }),
 };

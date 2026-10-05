@@ -210,6 +210,8 @@ textarea { width: 100%; resize: vertical; }
 .rail li { flex: none; }
 .rail li:first-child .ticket { animation: print 500ms steps(10, end); }
 .rail-empty { margin: 0; padding: 16px 0; color: var(--muted); }
+.load-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.load-test .step { flex: 1 1 280px; }
 
 /* Dashboard */
 .cycle { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 40px; align-items: start; }

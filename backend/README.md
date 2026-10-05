@@ -45,6 +45,14 @@ curl -s localhost:8000/api/dashboard
 curl -s -X POST localhost:8000/api/admin/retrain
 ```
 
+Para testar sob carga, o botão “Simular 20 interações por segundo” do painel liga um gerador no backend: a cada segundo, 20 visualizações, notas e comentários de perfis do Yelp sorteados em restaurantes sorteados, pelo mesmo publicador das ações do app. O `event_id` leva `load-` (`app:view:load-…`) para separar esses eventos nos tópicos. O gerador para com `DELETE`, sozinho depois de 10 minutos ou quando o backend reinicia. A 20 eventos por segundo, o limite de 300 eventos novos é atingido a cada 15 segundos, então os treinos passam a rodar um atrás do outro.
+
+```bash
+curl -s -X POST localhost:8000/api/admin/load
+curl -s localhost:8000/api/admin/load       # publicados, falhas e tempo decorrido
+curl -s -X DELETE localhost:8000/api/admin/load
+```
+
 ### Desenvolvimento com uv
 
 O projeto usa `pyproject.toml`, `uv.lock` e `.python-version` (Python 3.12), como o `recommender_training`.
@@ -80,7 +88,7 @@ As cinco fases estão prontas:
 
 - **Fase 4:** painel do ciclo de treino (`GET /api/dashboard`), projeção de `recommender-retrain` e `recommender-ready`, avisos SSE `retrain.requested` e `model.ready` e o atalho `POST /api/admin/retrain`.
 - **Fase 5:** teste de contrato com os consumidores Java, atraso do projetor no `health`, rota de categorias para o filtro do app e o frontend no mesmo Compose.
-- **Extras:** simulador de interações para teste (`POST /api/me/simulate`) e contagem de categorias por perfil (`GET /api/me/categories`), usados pelas telas “Para você” e “Minha atividade”.
+- **Extras:** simulador de interações para teste (`POST /api/me/simulate`), gerador de carga em perfis sorteados (`/api/admin/load`) e contagem de categorias por perfil (`GET /api/me/categories`), usados pelas telas “Para você” e “Minha atividade”.
 
 ## Papel do backend
 
@@ -272,6 +280,7 @@ Os passos 2 a 4 já existem, e o 3 é o evento complexo. O backend entra no come
 | `POST` | `/api/me/simulate` | Ferramenta de teste: em até 20 restaurantes de uma categoria (os que o perfil ainda não viu primeiro), publica uma visualização, uma nota 4 ou 5 e um comentário positivo em inglês; visualizações repetidas na janela ficam de fora | os três tópicos de interação | extra ✓ |
 | `GET` | `/api/dashboard` | Totais por tipo, eventos por minuto nos últimos 15 min, quanto falta para o próximo treino, modelo em uso, histórico de modelos com NDCG@10 e os últimos pedidos de treino | — | 4 ✓ |
 | `POST` | `/api/admin/retrain` | Atalho da demonstração: pedido de treino com `force` e `source: backend`, sem esperar a contagem | `recommender-retrain` | 4 ✓ |
+| `GET` · `POST` · `DELETE` | `/api/admin/load` | Ferramenta de teste: estado · liga · desliga o gerador de 20 interações por segundo de perfis do Yelp sorteados em restaurantes sorteados; para sozinho em 10 minutos | os três tópicos de interação | extra ✓ |
 
 ### Tópicos
 

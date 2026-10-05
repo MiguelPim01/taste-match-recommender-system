@@ -16,8 +16,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from tastematch_api.kafka.producer import KafkaPublisher, Publisher
 from tastematch_api.kafka.projector import Projector, kafka_consumer
 from tastematch_api.realtime.hub import Hub
-from tastematch_api.routes import dashboard, health, interactions, me, restaurants, stream, users
+from tastematch_api.routes import dashboard, health, interactions, load, me, restaurants, stream, users
 from tastematch_api.routes.interactions import ViewThrottle
+from tastematch_api.routes.load import LoadGenerator
 from tastematch_api.seed import seed_catalog, seed_profiles
 from tastematch_api.settings import Settings
 from tastematch_api.store import create_db_engine
@@ -47,9 +48,11 @@ def create_app(settings: Settings | None = None, publisher: Publisher | None = N
         app.state.settings, app.state.engine, app.state.hub, app.state.projector = settings, engine, hub, projector
         app.state.publisher = publisher or KafkaPublisher(settings.kafka_bootstrap_servers, settings.publish_timeout_s)
         app.state.view_throttle = ViewThrottle(settings.view_dedup_seconds)
+        app.state.load_generator = LoadGenerator(engine, app.state.publisher)
         try:
             yield
         finally:
+            app.state.load_generator.stop()
             activity.cancel()
             hub.close()
             projector.stop()
@@ -59,7 +62,7 @@ def create_app(settings: Settings | None = None, publisher: Publisher | None = N
     app = FastAPI(title="TasteMatch API", version="0.4.0", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_credentials=True,
                        allow_methods=["*"], allow_headers=["*"])
-    for module in (users, restaurants, interactions, me, stream, dashboard, health):
+    for module in (users, restaurants, interactions, me, stream, dashboard, load, health):
         app.include_router(module.router)
     return app
 
