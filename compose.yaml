@@ -8,7 +8,7 @@ x-training-service: &training-service
   image: taste-match-training:local
   networks:
     - kafka-network
-  
+
   environment: &training-environment
     KAFKA_BOOTSTRAP_SERVERS: kafka-1:19092,kafka-2:19092,kafka-3:19092
     MLFLOW_TRACKING_URI: http://mlflow:5000
@@ -30,7 +30,7 @@ services:
     build:
       context: ./recommender_training
       dockerfile: Dockerfile
-    
+
     command: ["mlflow", "server", "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--default-artifact-root", "/mlflow/artifacts", "--host", "0.0.0.0", "--port", "5000"]
     ports:
       - "5000:5000"
@@ -47,7 +47,7 @@ services:
       - /bin/bash
       - -ec
       - |
-        for topic in recommender-retrain recommender-ready; do
+        for topic in recommender-retrain recommender-ready detected-situations; do
           /opt/kafka/bin/kafka-topics.sh \
             --bootstrap-server kafka-1:19092,kafka-2:19092,kafka-3:19092 \
             --create --if-not-exists --topic "$${topic}" \
@@ -85,9 +85,34 @@ services:
 
   recommender-monitor:
     <<: *training-service
+    profiles: [legacy-monitor]
     command: ["taste-match-training", "monitor"]
     depends_on:
       yelp-seed-replay:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  cep-processor:
+    image: taste-match-kafka-apps:local
+    networks:
+      - kafka-network
+    command: ["java", "-jar", "/app/cep-processor.jar"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:19092,kafka-2:19092,kafka-3:19092
+      STREAMS_APPLICATION_ID: ${STREAMS_APPLICATION_ID:-taste-match-cep-v1}
+      RETRAIN_MIN_EVENTS: ${RETRAIN_MIN_EVENTS:-300}
+      CRITICAL_REVIEW_MAX_STARS: ${CRITICAL_REVIEW_MAX_STARS:-2}
+      POSITIVE_REVIEW_MIN_STARS: ${POSITIVE_REVIEW_MIN_STARS:-4}
+      TRENDING_VIEW_THRESHOLD: ${TRENDING_VIEW_THRESHOLD:-3}
+      TRENDING_WINDOW_SECONDS: ${TRENDING_WINDOW_SECONDS:-60}
+      WINDOW_GRACE_SECONDS: ${WINDOW_GRACE_SECONDS:-10}
+      CONVERSION_WINDOW_MINUTES: ${CONVERSION_WINDOW_MINUTES:-10}
+    depends_on:
+      app-build:
+        condition: service_completed_successfully
+      yelp-seed-replay:
+        condition: service_completed_successfully
+      recommender-topic-init:
         condition: service_completed_successfully
     restart: unless-stopped
 
