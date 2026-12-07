@@ -36,10 +36,41 @@ export const SIGNAL_OF_TYPE: Record<string, "views" | "comments" | "reviews"> = 
 };
 
 export const REQUEST_SOURCE: Record<string, string> = {
-  "sqlite-monitor": "Monitor, ao somar os eventos novos",
+  "kafka-streams": "Kafka Streams, ao fechar o lote de eventos",
+  "seed-replay": "Carga inicial do Yelp, pedindo o primeiro treino",
+  "sqlite-monitor": "Monitor SQLite da etapa 1",
   backend: "Atalho do painel",
   cli: "Linha de comando do treino",
 };
+
+/* Situations the Kafka Streams cep-processor detects (docs/trabalho_2/03). */
+
+export const SITUATION_LABEL: Record<string, string> = {
+  "critical-review": "Avaliação crítica",
+  "trending-restaurant": "Restaurante em alta",
+  "interest-converted": "Interesse convertido",
+};
+
+export const SITUATION_ICON: Record<string, "rating" | "flame" | "plate"> = {
+  "critical-review": "rating",
+  "trending-restaurant": "flame",
+  "interest-converted": "plate",
+};
+
+/** How the topology reached each situation; shown under the label so the demo explains itself. */
+export const SITUATION_RULE: Record<string, string> = {
+  "critical-review": "filter e map, sem estado",
+  "trending-restaurant": "groupByKey, janela e count",
+  "interest-converted": "join com janela e relação de Allen",
+};
+
+/** The time between the two instants of a derived interval, for the Allen relation. */
+export function formatSpan(startIso: string, endIso: string): string {
+  const seconds = Math.max(0, Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 1000));
+  if (seconds < 60) return plural(seconds, "segundo", "segundos");
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? plural(minutes, "minuto", "minutos") : plural(Math.round(minutes / 60), "hora", "horas");
+}
 
 export function plural(count: number, one: string, many: string): string {
   return `${formatInteger(count)} ${count === 1 ? one : many}`;

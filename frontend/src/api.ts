@@ -98,6 +98,24 @@ export interface RetrainRequest {
   observed_total: number | null;
 }
 
+export type SituationKind = "critical-review" | "trending-restaurant" | "interest-converted";
+export type Severity = "info" | "warning";
+
+/** Published by the Kafka Streams cep-processor on detected-situations (docs/trabalho_2/04). */
+export interface DetectedSituation {
+  event_id: string;
+  situation: SituationKind;
+  severity: Severity;
+  detected_at: string;
+  user_id: string | null;
+  restaurant_id: string;
+  interval_start: string | null;
+  interval_end: string | null;
+  allen_relation: string | null;
+  source_event_ids: string[];
+  details: Record<string, number | string | null>;
+}
+
 export interface Dashboard {
   totals: Record<Signal, number>;
   events_per_minute: MinuteCount[];
@@ -107,6 +125,7 @@ export interface Dashboard {
   retrain_requests: RetrainRequest[];
   request_after_last_model: boolean;
   recent_events: RecentEvent[];
+  recent_situations: DetectedSituation[];
 }
 
 export interface LoadStatus {

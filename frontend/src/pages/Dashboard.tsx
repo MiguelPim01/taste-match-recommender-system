@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, errorMessage, newActionKey, type Dashboard as DashboardData } from "../api";
+import { api, errorMessage, newActionKey, type Dashboard as DashboardData, type DetectedSituation } from "../api";
 import { Meter, MinuteColumns, ModelTrend } from "../components/charts";
 import { Icon } from "../components/Icon";
 import { LoadTest } from "../components/LoadTest";
+import { SituationList } from "../components/Situations";
 import { TicketRail, type TicketData } from "../components/Tickets";
 import { REQUEST_SOURCE, formatClock, formatInteger, formatMetric, formatShortClock, plural } from "../format";
 import { useLiveEvent } from "../live";
@@ -32,6 +33,7 @@ export function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tickets, setTickets] = useState<TicketData[]>([]);
+  const [situations, setSituations] = useState<DetectedSituation[]>([]);
   const [retrain, setRetrain] = useState<Retrain>({ state: "idle" });
   const lastLoad = useRef(0);
   const pendingLoad = useRef<number | undefined>(undefined);
@@ -65,6 +67,10 @@ export function Dashboard() {
       }, Math.max(0, lastLoad.current + 1000 - Date.now()));
     }
   });
+  // A detecção chega pelo SSE antes da próxima recarga; o GET do painel reconcilia a lista depois.
+  useLiveEvent("situation.detected", (event) => {
+    setSituations((current) => [event, ...current.filter((item) => item.event_id !== event.event_id)].slice(0, 20));
+  });
   useLiveEvent("retrain.requested", (event) => {
     setRetrain((step) => (step.state === "requested" && step.eventId === event.event_id ? { state: "training" } : step));
     load();
@@ -94,13 +100,19 @@ export function Dashboard() {
   const rail = [...tickets, ...known.filter((event) => !tickets.some((ticket) => ticket.event_id === event.event_id))]
     .sort((a, b) => b.received_at.localeCompare(a.received_at))
     .slice(0, 14);
+  // O mesmo para as situações: o que o SSE trouxe, completado pelo que a projeção já tem.
+  const recentSituations = [
+    ...situations,
+    ...data.recent_situations.filter((item) => !situations.some((live) => live.event_id === item.event_id)),
+  ].sort((a, b) => b.detected_at.localeCompare(a.detected_at)).slice(0, 20);
   return (
     <main className="page dashboard">
       <header className="page-head">
         <h1>Painel</h1>
         <p className="lede">
-          Cada visualização, comentário e avaliação vira um evento no Kafka. A cada {formatInteger(next.threshold)} eventos
-          novos, o monitor publica um pedido de treino; o modelo novo entra em uso e recalcula as listas de todos os perfis.
+          Cada visualização, comentário e avaliação vira um evento no Kafka. Uma aplicação Kafka Streams lê os três
+          tópicos, detecta situações de interesse e, a cada {formatInteger(next.threshold)} eventos novos, publica um
+          pedido de treino; o modelo novo entra em uso e recalcula as listas de todos os perfis.
         </p>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
@@ -110,12 +122,12 @@ export function Dashboard() {
           <p className="hero-figure">{formatInteger(next.remaining)}</p>
           <p className="hero-caption">
             {next.remaining === 0
-              ? "eventos faltando. O monitor pede o próximo treino na verificação seguinte, a cada 10 segundos."
+              ? "eventos faltando. O processador CEP pede o próximo treino assim que o lote fechar."
               : `${next.remaining === 1 ? "evento novo falta" : "eventos novos faltam"} para o próximo treino`}
           </p>
           <Meter value={next.new_events} max={next.threshold} label="Eventos novos desde o modelo em uso" />
           <p className="quiet">
-            {formatInteger(next.new_events)} de {formatInteger(next.threshold)} desde o modelo em uso.
+            {formatInteger(next.new_events)} de {formatInteger(next.threshold)} desde o modelo em uso, pela contagem do backend.
             {data.request_after_last_model && " Há um pedido de treino na fila."}
           </p>
         </div>
@@ -149,6 +161,16 @@ export function Dashboard() {
         </div>
         <LoadTest />
         <TicketRail tickets={rail} />
+      </section>
+
+      <section className="situations-section" aria-labelledby="situations-heading">
+        <div className="section-head">
+          <h2 id="situations-heading">Situações detectadas</h2>
+          <p className="quiet">
+            O que o processador Kafka Streams encontrou nos fluxos e publicou em detected-situations.
+          </p>
+        </div>
+        <SituationList situations={recentSituations} />
       </section>
 
       <section className="tiles" aria-label="Totais projetados">

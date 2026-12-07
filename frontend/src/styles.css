@@ -16,6 +16,7 @@
   --review: #eb6834;
   --comment: #1baf7a;
   --model: #4a3aa7;
+  --situation: #7a4ec4;
   --ok: #157a3c;
   --error: #b42318;
   --font-display: "Big Shoulders Display", "Arial Narrow", "Helvetica Neue", sans-serif;
@@ -274,6 +275,20 @@ textarea { width: 100%; resize: vertical; }
 .bar-value { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .chart-after { margin: 10px 0 0; font-size: 14px; }
 
+/* Situações detectadas pelo processador CEP */
+.situations-section { margin: 40px 0; }
+.situations { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.situation { display: grid; gap: 3px; height: 100%; padding: 14px 16px 12px; border-left: 4px solid var(--situation); border-radius: 0 var(--radius) var(--radius) 0; background: var(--steel); }
+.situation-trending-restaurant { border-left-color: var(--view); }
+.situation-interest-converted { border-left-color: var(--comment); }
+.situation.severity-warning { border-left-color: var(--review); background: #fdf1ec; }
+.situation-type { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ink-soft); font-size: 13px; font-weight: 650; }
+.situation-place { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.25; }
+.situation-detail { margin: 0; color: var(--ink-soft); font-size: 14px; }
+.situation-foot { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; color: var(--muted); font-family: var(--font-ticket); font-size: 12px; }
+.situation-allen { padding: 1px 6px; border-radius: 3px; background: var(--ink); color: var(--paper); letter-spacing: 0.03em; }
+.situation-rule { margin: 0; font-size: 12px; }
+
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { padding: 8px 12px 8px 0; border-bottom: 1.5px solid var(--ink); color: var(--ink-soft); font-weight: 650; text-align: left; }
 td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
@@ -296,6 +311,7 @@ td.number { text-align: right; padding-right: 24px; }
   .nav a { padding: 8px 0 9px; }
   .page { padding: 28px 16px 96px; }
   .tiles { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .situations { grid-template-columns: minmax(0, 1fr); }
   .ranked { grid-template-columns: 44px minmax(0, 1fr); }
   .rank { font-size: 42px; }
   .ranked-title { flex-direction: column; align-items: flex-start; }

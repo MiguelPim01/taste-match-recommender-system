@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import type { DetectedSituation } from "./api";
+
 // Server-sent events from GET /api/stream (backend/src/tastematch_api/realtime/hub.py).
 
 export interface InteractionSummary {
@@ -19,6 +21,7 @@ export interface LiveEvents {
   "recommendations.updated": { run_id: string; generated_at: string; count: number };
   "retrain.requested": { event_id: string; requested_at: string; source: string | null; force: boolean; observed_total: number | null };
   "model.ready": { run_id: string; metric_name: string; metric_value: number; created_at: string; trained_until_total: number };
+  "situation.detected": DetectedSituation;
 }
 
 type EventName = keyof LiveEvents;
@@ -32,6 +35,7 @@ interface Live {
 const LiveContext = createContext<Live | null>(null);
 const EVENT_NAMES: EventName[] = [
   "ready", "interaction.recorded", "activity", "recommendations.updated", "retrain.requested", "model.ready",
+  "situation.detected",
 ];
 
 /** One EventSource per profile: the stream knows who you are from the session cookie at connect time. */
