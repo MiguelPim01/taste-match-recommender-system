@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
@@ -104,7 +105,7 @@ public final class CepTopology {
                                 SituationDetectedEvent.EVENT_TYPE,
                                 "critical-review",
                                 "warning",
-                                Instant.now(),
+                                now(),
                                 review.userId(),
                                 review.restaurantId(),
                                 review.occurredAt(),
@@ -139,7 +140,7 @@ public final class CepTopology {
                             SituationDetectedEvent.EVENT_TYPE,
                             "trending-restaurant",
                             "info",
-                            Instant.now(),
+                            now(),
                             null,
                             restaurantId,
                             start,
@@ -188,7 +189,7 @@ public final class CepTopology {
                             SituationDetectedEvent.EVENT_TYPE,
                             "interest-converted",
                             "info",
-                            Instant.now(),
+                            now(),
                             view.userId(),
                             view.restaurantId(),
                             view.occurredAt(),
@@ -233,7 +234,7 @@ public final class CepTopology {
                 1,
                 "retrain:streams:" + state.views() + "-" + state.comments() + "-" + state.reviews(),
                 "recommender.retrain.requested",
-                Instant.now(),
+                now(),
                 "kafka-streams",
                 Map.of(
                         "views", state.views(),
@@ -243,6 +244,11 @@ public final class CepTopology {
                 false
         );
         return JsonSupport.encode(event);
+    }
+
+    /** Milissegundos, como os produtores do backend: a precisão de nanossegundos só polui o painel. */
+    private static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MILLIS);
     }
 
     private static String correlationKey(String userId, String restaurantId) {

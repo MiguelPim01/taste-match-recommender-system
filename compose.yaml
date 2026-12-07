@@ -100,6 +100,9 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka-1:19092,kafka-2:19092,kafka-3:19092
       STREAMS_APPLICATION_ID: ${STREAMS_APPLICATION_ID:-taste-match-cep-v1}
+      # Na primeira subida o processador ignora a carga histórica do Yelp: o painel começa limpo e cada
+      # detecção da demonstração é visível. Trocar para earliest reprocessa os tópicos desde o início.
+      STREAMS_AUTO_OFFSET_RESET: ${STREAMS_AUTO_OFFSET_RESET:-latest}
       RETRAIN_MIN_EVENTS: ${RETRAIN_MIN_EVENTS:-300}
       CRITICAL_REVIEW_MAX_STARS: ${CRITICAL_REVIEW_MAX_STARS:-2}
       POSITIVE_REVIEW_MIN_STARS: ${POSITIVE_REVIEW_MIN_STARS:-4}

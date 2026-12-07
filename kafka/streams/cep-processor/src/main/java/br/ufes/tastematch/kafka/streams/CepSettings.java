@@ -16,7 +16,8 @@ public record CepSettings(
         int trendingViewThreshold,
         int trendingWindowSeconds,
         int windowGraceSeconds,
-        int conversionWindowMinutes
+        int conversionWindowMinutes,
+        String autoOffsetReset
 ) {
     public static final String VIEW_TOPIC = "view-restaurant";
     public static final String COMMENT_TOPIC = "comment-restaurant";
@@ -34,6 +35,7 @@ public record CepSettings(
         requirePositive(trendingWindowSeconds, "trendingWindowSeconds");
         requirePositive(windowGraceSeconds, "windowGraceSeconds");
         requirePositive(conversionWindowMinutes, "conversionWindowMinutes");
+        requireOffsetReset(autoOffsetReset);
     }
 
     public static CepSettings fromEnvironment() {
@@ -46,7 +48,8 @@ public record CepSettings(
                 AppEnvironment.positiveInt("TRENDING_VIEW_THRESHOLD", 3),
                 AppEnvironment.positiveInt("TRENDING_WINDOW_SECONDS", 60),
                 AppEnvironment.positiveInt("WINDOW_GRACE_SECONDS", 10),
-                AppEnvironment.positiveInt("CONVERSION_WINDOW_MINUTES", 10)
+                AppEnvironment.positiveInt("CONVERSION_WINDOW_MINUTES", 10),
+                AppEnvironment.value("STREAMS_AUTO_OFFSET_RESET", "latest")
         );
     }
 
@@ -56,7 +59,9 @@ public record CepSettings(
         properties.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         properties.put(StreamsConfig.DEFAULT_KEY_SERDE_CLASS_CONFIG, Serdes.StringSerde.class);
         properties.put(StreamsConfig.DEFAULT_VALUE_SERDE_CLASS_CONFIG, Serdes.StringSerde.class);
-        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        // Só vale na primeira subida: depois disso a aplicação retoma os offsets confirmados e restaura o estado.
+        // "latest" mantém a carga histórica do Yelp fora das detecções; "earliest" reprocessa tudo desde o início.
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, autoOffsetReset);
         properties.put(StreamsConfig.STATESTORE_CACHE_MAX_BYTES_CONFIG, 0);
         properties.put(StreamsConfig.COMMIT_INTERVAL_MS_CONFIG, 1_000);
         return properties;
@@ -71,6 +76,12 @@ public record CepSettings(
     private static void requirePositive(int value, String field) {
         if (value <= 0) {
             throw new IllegalArgumentException(field + " deve ser maior que zero");
+        }
+    }
+
+    private static void requireOffsetReset(String value) {
+        if (!"latest".equals(value) && !"earliest".equals(value) && !"none".equals(value)) {
+            throw new IllegalArgumentException("autoOffsetReset deve ser latest, earliest ou none");
         }
     }
 

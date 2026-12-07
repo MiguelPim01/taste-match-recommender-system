@@ -217,6 +217,31 @@ def monitor() -> None:
         time.sleep(10)
 
 
+def _request_first_training() -> None:
+    """Bootstrap do primeiro modelo, uma única vez, depois de a carga inicial entrar nas matrizes.
+
+    O cep-processor conta as interações que chegam depois de ele subir e, por padrão, não lê a carga
+    histórica do Yelp, então ele não fecharia um lote a partir dela. Sem este pedido não haveria primeiro
+    modelo e o replay posterior esperaria pelo campeão para sempre. A regra recorrente, um pedido a cada
+    RETRAIN_MIN_EVENTS interações novas, continua existindo somente na aplicação Kafka Streams.
+    """
+    state = _state()
+    try:
+        if state.get("champion"):
+            LOG.info("Já existe um modelo em uso; a carga inicial não pede treino")
+            return
+    finally:
+        state.close()
+    current = counts(MATRICES)
+    fingerprint = ":".join(f"{key}={current[key]}" for key in sorted(current))
+    event = {"schema_version": 1,
+             "event_id": "retrain:seed:" + hashlib.sha256(fingerprint.encode()).hexdigest()[:24],
+             "type": "recommender.retrain.requested", "requested_at": _now(),
+             "source": "seed-replay", "observed_counts": current}
+    publish(producer(), REQUEST_TOPIC, "ensemble", event)
+    LOG.info("Pedido do primeiro treino publicado depois da carga inicial: %s", event["event_id"])
+
+
 def _wait_for_seed(count_by_topic: dict[str, int]) -> None:
     expected = {"views": count_by_topic["view-restaurant"],
                 "comments": count_by_topic["comment-restaurant"],
@@ -296,6 +321,7 @@ def main() -> None:
         result = replay(RUNTIME / "sample" / "seed.jsonl")
         LOG.info("Eventos publicados: %s", result)
         _wait_for_seed(result)
+        _request_first_training()
     elif args.command == "replay":
         path = RUNTIME / "sample" / "live.jsonl"
         start, save = _live_progress()
