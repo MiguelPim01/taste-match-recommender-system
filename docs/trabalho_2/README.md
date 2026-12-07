@@ -8,8 +8,8 @@ O plano preserva o sistema da etapa 1 e acrescenta uma aplicação Kafka Streams
 
 | Item | Valor |
 | --- | --- |
-| Estado | Fases 1 a 5 implementadas e testadas; falta validar o Compose em execução |
-| Data de referência | 06/12/2026 |
+| Estado | Implementado, testado e validado no Compose em execução |
+| Data de referência | 07/12/2026 |
 | Entrega prevista no enunciado | 07/12/2026 |
 | Domínio | Recomendação e monitoramento de interações com restaurantes |
 | Aplicação nova | `cep-processor`, em Java com Kafka Streams DSL |
@@ -54,10 +54,10 @@ Atualizado em 06/12/2026:
 - [x] monitor Python antigo movido para o profile `legacy-monitor`;
 - [x] projeção idempotente de `detected-situations` no backend, com SSE e `recent_situations`;
 - [x] seção "Situações detectadas" no dashboard;
-- [ ] validar o Compose completo com os três brokers;
-- [ ] executar o roteiro final de demonstração.
+- [x] validar o Compose completo com os três brokers;
+- [x] executar o roteiro de demonstração com as três situações e a relação de Allen.
 
-Os dois últimos itens dependem de uma máquina com o Docker em execução; o restante foi verificado pelos testes automatizados e pela execução do JAR, que imprimiu a topologia registrada em [`topologia.txt`](topologia.txt).
+A topologia que a aplicação constrói está registrada em [`topologia.txt`](topologia.txt).
 
 Duas correções de integração surgiram na revisão e estão registradas em [08](08_divisao_e_decisoes.md) como D17 e D19: a leitura em `latest` na primeira subida e o pedido único de treino publicado pela carga inicial.
 
@@ -70,6 +70,24 @@ Duas correções de integração surgiram na revisão e estão registradas em [0
 | `cd frontend && npm run build` | `tsc --noEmit` e build do Vite sem erros |
 
 A validação estática do `compose.yaml` conferiu o grafo de dependências, as redes, os volumes, as variáveis que o `CepSettings` lê e o valor único de `RETRAIN_MIN_EVENTS` entre processador, worker e backend.
+
+### Execução no Compose, 07/12/2026
+
+Os 23 serviços subiram sem laço de reinício, `detected-situations` começou vazio e as detecções saíram das ações feitas no app e do gerador de carga.
+
+| Verificação | Evidência |
+| --- | --- |
+| `critical-review` | somente notas 1 e 2, `severity=warning`, ID derivado do `event_id` da avaliação |
+| `trending-restaurant` | `view_count=3`, uma situação por restaurante e por janela, `interval` de 14:05:00Z a 14:06:00Z e o mesmo instante no sufixo do `event_id` |
+| `interest-converted` | visualização às 14:02:36,280Z e nota 5 às 14:02:51,228Z do mesmo par, `allen_relation=before`, intervalo derivado entre os dois |
+| Projeção idempotente | 102 situações e 102 `event_id` distintos no `detected_situations` |
+| Campos opcionais | `allen_relation` presente só na conversão: 1 `before` e 101 nulos |
+| Evento composto | dois pedidos em `recommender-retrain`, `retrain:streams:139-68-93` e `retrain:streams:277-129-194`, somando 300 e 600 eventos cumulativos, com 15,011 s entre eles a 20 eventos por segundo |
+| Origem do pedido | `source=kafka-streams` e `force=false`; o `recommender-monitor` fora do fluxo padrão |
+| Precisão dos horários | milissegundos, com cerca de 50 ms entre o `occurred_at` do evento e o `detected_at` da detecção |
+| Pedido de bootstrap | `_request_first_training()` alcançado com a carga já publicada e suprimido por já haver campeão |
+
+Ainda não exercitado: o pedido de bootstrap publicando de fato, o que exige um ambiente sem campeão (`docker compose down -v` e um primeiro treino completo).
 
 ## Regra de atualização da documentação
 
