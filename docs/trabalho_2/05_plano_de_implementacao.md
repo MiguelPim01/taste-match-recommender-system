@@ -49,7 +49,7 @@ Todos os comportamentos funcionais são comprovados sem subir Docker ou brokers 
 - Copiar `streams/cep-processor/target/app.jar` no `kafka/Dockerfile`.
 - Criar `detected-situations` no inicializador de tópicos da raiz.
 - Adicionar o serviço `cep-processor` ao Compose da raiz.
-- Iniciar o serviço após a carga inicial do Yelp e com `auto.offset.reset=earliest` para reconstruir o estado.
+- Iniciar o serviço após a carga inicial do Yelp e com `auto.offset.reset=latest`, para que a carga histórica não gere detecções nem pedidos de treino na primeira subida.
 - Retirar `recommender-monitor` do fluxo padrão ou colocá-lo em um profile `legacy-monitor`.
 - Passar os mesmos valores de `RETRAIN_MIN_EVENTS` ao Streams, worker e backend.
 

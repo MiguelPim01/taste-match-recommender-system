@@ -13,12 +13,14 @@ As topologias serão testadas prioritariamente com `TopologyTestDriver`. O teste
 - Evento com `schema_version`, `type` ou campos obrigatórios inválidos é descartado.
 - A chave original não é usada por engano depois de `selectKey`.
 
+Os testes usam limiares reduzidos: lote de três eventos e três visualizações na janela. A regra é a mesma dos valores de produção e o limiar vem da configuração, então o comportamento verificado vale para 300 eventos.
+
 ### S0 - Retreinamento
 
-- 299 eventos não produzem pedido com o limite padrão.
-- O 300º evento produz exatamente um pedido.
+- Eventos abaixo do lote não produzem pedido.
+- O evento que fecha o lote produz exatamente um pedido.
 - As contagens de `views`, `comments` e `reviews` são corretas.
-- Os 300 eventos seguintes produzem um novo pedido.
+- O lote seguinte produz um novo pedido.
 - O ID é estável quando o mesmo estado é reprocessado.
 - O pedido usa a chave `ensemble` e `source=kafka-streams`.
 
@@ -72,6 +74,8 @@ As topologias serão testadas prioritariamente com `TopologyTestDriver`. O teste
 
 ## Comandos de validação
 
+Os testes Java precisam de JDK 21 e Maven. Sem eles na máquina, o alvo `app-build` do Compose executa o mesmo `mvn -B clean package` dentro da imagem `maven:3.9.11-eclipse-temurin-21`.
+
 ```bash
 cd kafka
 mvn -B test
@@ -90,6 +94,8 @@ docker compose ps
 
 ## Smoke test integrado
 
+Com `STREAMS_AUTO_OFFSET_RESET=latest`, o padrão, `detected-situations` começa vazio e cada passo abaixo gera a sua própria detecção.
+
 1. Abrir `http://localhost:3000` e entrar com um perfil.
 2. Abrir um restaurante; a visualização deve chegar a `view-restaurant`.
 3. Dar nota 2; `critical-review` deve aparecer no tópico e no painel.
@@ -97,7 +103,8 @@ docker compose ps
 5. Ligar o gerador de carga; `trending-restaurant` deve aparecer.
 6. Aguardar 300 novas interações; deve surgir um evento com `source=kafka-streams` em `recommender-retrain`.
 7. Confirmar que o worker aceita o pedido e que o monitor SQLite não está em execução.
-8. Reiniciar `cep-processor` e confirmar que o serviço restaura o estado sem perder a capacidade de detectar novos lotes.
+8. Conferir que o primeiro pedido do tópico tem `source=seed-replay` e é único: ele existe só para iniciar o primeiro modelo depois da carga.
+9. Reiniciar `cep-processor` e confirmar que o serviço restaura o estado sem perder a capacidade de detectar novos lotes.
 
 ## Critérios de aceite por requisito
 
@@ -125,4 +132,5 @@ Os seguintes problemas impedem considerar a entrega pronta:
 - situação de Allen apenas descrita, mas não verificada no código;
 - alertas visíveis somente nos logs ou Kafka UI;
 - demonstração que depende de eventos aleatórios sem limiares ajustáveis;
-- divergência de `RETRAIN_MIN_EVENTS` entre os serviços.
+- divergência de `RETRAIN_MIN_EVENTS` entre os serviços;
+- ambiente que sobe do zero e nunca treina o primeiro modelo.

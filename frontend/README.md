@@ -30,7 +30,7 @@ npm run build      # checa os tipos e gera dist/
 | `/explorar` | Catálogo com busca, categoria e ordenação | — |
 | `/restaurantes/:id` | Detalhe, sua nota e comentários; abrir a página registra a visualização | cada ação passa por *enviando*, *gravado no Kafka* e *confirmado* |
 | `/atividade` | Interações por categoria (barras empilhadas por tipo, com dica e tabela) e o histórico do perfil, do mais recente ao mais antigo | atualiza com `interaction.recorded` |
-| `/painel` | Ciclo de treino: quanto falta para o próximo treino, modelo em uso, comandas chegando, eventos por minuto, NDCG@10 e pedidos de treino; atalho para pedir retreino | `activity`, `retrain.requested`, `model.ready` |
+| `/painel` | Ciclo de treino: quanto falta para o próximo treino, modelo em uso, comandas chegando, situações detectadas pelo processador CEP, eventos por minuto, NDCG@10 e pedidos de treino; atalho para pedir retreino | `activity`, `situation.detected`, `retrain.requested`, `model.ready` |
 
 Uma conexão `EventSource` por perfil fica aberta em `/api/stream` (`src/live.tsx`). Quando o backend lê de volta do Kafka uma ação sua, a confirmação aparece no canto da tela como uma comanda impressa.
 
@@ -45,13 +45,14 @@ src/
 ├── live.tsx              eventos SSE e o hook useLiveEvent
 ├── format.ts             números, datas e rótulos em pt-BR
 ├── styles.css            tokens de cor e tipografia e todos os estilos
-├── components/           letreiros de restaurante, estrelas, comandas, gráficos e o simulador de teste
+├── components/           letreiros de restaurante, estrelas, comandas, situações detectadas, gráficos e o simulador de teste
 └── pages/                uma tela por rota
 ```
 
 ## Escolhas visuais
 
 - **Comandas de cozinha.** Cada evento é impresso como uma comanda de papel térmico: na confirmação das suas ações e no trilho do painel, onde os eventos chegam ao vivo. É o único elemento chamativo; o resto fica sóbrio.
+- **Situações detectadas.** Os cartões do painel usam a mesma linguagem das comandas, com uma faixa colorida à esquerda pela severidade: laranja de avaliação para a avaliação crítica, azul de visualização para o restaurante em alta e água-marinha para o interesse convertido. Cada cartão diz em uma frase o que o processador encontrou e, embaixo, as operações da DSL que levaram até ali; a conversão mostra a relação de Allen verificada.
 - **Cores.** Branco, aço e grafite, com mostarda de pretzel da Filadélfia como cor da marca. As cores dos tipos de evento (azul para visualizações, laranja para avaliações, água-marinha para comentários) passaram no validador de daltonismo do guia de gráficos, nessa ordem de empilhamento; a água-marinha tem pouco contraste com o branco, por isso todo gráfico tem legenda, dica e tabela.
 - **Tipografia.** Big Shoulders Display, de letreiro, nos nomes de restaurantes e títulos; Public Sans no texto e nos números; IBM Plex Mono só nas comandas. As fontes vêm empacotadas pelo Fontsource, sem depender de internet.
 - **Ícones.** Desenhados para o app (`src/icons.ts`): 22 de culinária e 3 de tipo de evento, em grade de 24px, traço de 1,75px e `currentColor`. `src/categories.ts` agrupa as 172 categorias do Yelp sob esses ícones e escolhe o emblema de cada restaurante: primeiro uma categoria que define o lugar (Cheesesteaks vence tudo, depois Public Markets, Ramen, Sushi Bars, Dim Sum, Pizza…), depois a ordem do Yelp, com rótulos amplos como Nightlife e American por último.

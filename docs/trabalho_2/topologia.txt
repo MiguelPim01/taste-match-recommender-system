@@ -1,0 +1,163 @@
+Saída de Topology#describe() do cep-processor, com os valores padrão de ambiente.
+Gerada por: java -jar kafka/streams/cep-processor/target/app.jar
+
+Quatro sub-topologias, uma por situação de interesse:
+
+  Sub-topology 0  leitura e validação dos três tópicos, a avaliação crítica (stateless, sai direto
+                  em detected-situations) e o reparticionamento das demais
+  Sub-topology 1  restaurante em alta: janela de 60 s e state store trending-views-store
+  Sub-topology 2  interesse convertido: join das duas janelas, filtro da relação Before e saída
+  Sub-topology 3  lote de retreinamento: agregação em retrain-batch-store e saída em recommender-retrain
+
+State stores: trending-views-store, retrain-batch-store e as duas janelas do join
+(KSTREAM-JOINTHIS-...-store e KSTREAM-JOINOTHER-...-store).
+
+Topologies:
+   Sub-topology: 0
+    Source: KSTREAM-SOURCE-0000000000 (topics: [view-restaurant])
+      --> KSTREAM-MAPVALUES-0000000001
+    Source: KSTREAM-SOURCE-0000000006 (topics: [review-restaurant])
+      --> KSTREAM-MAPVALUES-0000000007
+    Processor: KSTREAM-MAPVALUES-0000000001 (stores: [])
+      --> KSTREAM-FILTER-0000000002
+      <-- KSTREAM-SOURCE-0000000000
+    Processor: KSTREAM-MAPVALUES-0000000007 (stores: [])
+      --> KSTREAM-FILTER-0000000008
+      <-- KSTREAM-SOURCE-0000000006
+    Processor: KSTREAM-FILTER-0000000002 (stores: [])
+      --> KSTREAM-KEY-SELECT-0000000021, KSTREAM-KEY-SELECT-0000000012, KSTREAM-MAPVALUES-0000000038
+      <-- KSTREAM-MAPVALUES-0000000001
+    Processor: KSTREAM-FILTER-0000000008 (stores: [])
+      --> KSTREAM-FILTER-0000000009, KSTREAM-FILTER-0000000022, KSTREAM-MAPVALUES-0000000041
+      <-- KSTREAM-MAPVALUES-0000000007
+    Source: KSTREAM-SOURCE-0000000003 (topics: [comment-restaurant])
+      --> KSTREAM-MAPVALUES-0000000004
+    Processor: KSTREAM-MAPVALUES-0000000004 (stores: [])
+      --> KSTREAM-FILTER-0000000005
+      <-- KSTREAM-SOURCE-0000000003
+    Processor: KSTREAM-FILTER-0000000005 (stores: [])
+      --> KSTREAM-MAPVALUES-0000000039
+      <-- KSTREAM-MAPVALUES-0000000004
+    Processor: KSTREAM-MAPVALUES-0000000038 (stores: [])
+      --> KSTREAM-MERGE-0000000040
+      <-- KSTREAM-FILTER-0000000002
+    Processor: KSTREAM-MAPVALUES-0000000039 (stores: [])
+      --> KSTREAM-MERGE-0000000040
+      <-- KSTREAM-FILTER-0000000005
+    Processor: KSTREAM-MAPVALUES-0000000041 (stores: [])
+      --> KSTREAM-MERGE-0000000042
+      <-- KSTREAM-FILTER-0000000008
+    Processor: KSTREAM-MERGE-0000000040 (stores: [])
+      --> KSTREAM-MERGE-0000000042
+      <-- KSTREAM-MAPVALUES-0000000038, KSTREAM-MAPVALUES-0000000039
+    Processor: KSTREAM-FILTER-0000000022 (stores: [])
+      --> KSTREAM-KEY-SELECT-0000000023
+      <-- KSTREAM-FILTER-0000000008
+    Processor: KSTREAM-MERGE-0000000042 (stores: [])
+      --> KSTREAM-KEY-SELECT-0000000043
+      <-- KSTREAM-MERGE-0000000040, KSTREAM-MAPVALUES-0000000041
+    Processor: KSTREAM-FILTER-0000000009 (stores: [])
+      --> KSTREAM-MAP-0000000010
+      <-- KSTREAM-FILTER-0000000008
+    Processor: KSTREAM-KEY-SELECT-0000000012 (stores: [])
+      --> trending-views-store-repartition-filter
+      <-- KSTREAM-FILTER-0000000002
+    Processor: KSTREAM-KEY-SELECT-0000000021 (stores: [])
+      --> KSTREAM-FILTER-0000000025
+      <-- KSTREAM-FILTER-0000000002
+    Processor: KSTREAM-KEY-SELECT-0000000023 (stores: [])
+      --> KSTREAM-FILTER-0000000028
+      <-- KSTREAM-FILTER-0000000022
+    Processor: KSTREAM-KEY-SELECT-0000000043 (stores: [])
+      --> retrain-batch-store-repartition-filter
+      <-- KSTREAM-MERGE-0000000042
+    Processor: KSTREAM-FILTER-0000000025 (stores: [])
+      --> KSTREAM-SINK-0000000024
+      <-- KSTREAM-KEY-SELECT-0000000021
+    Processor: KSTREAM-FILTER-0000000028 (stores: [])
+      --> KSTREAM-SINK-0000000027
+      <-- KSTREAM-KEY-SELECT-0000000023
+    Processor: KSTREAM-MAP-0000000010 (stores: [])
+      --> KSTREAM-SINK-0000000011
+      <-- KSTREAM-FILTER-0000000009
+    Processor: retrain-batch-store-repartition-filter (stores: [])
+      --> retrain-batch-store-repartition-sink
+      <-- KSTREAM-KEY-SELECT-0000000043
+    Processor: trending-views-store-repartition-filter (stores: [])
+      --> trending-views-store-repartition-sink
+      <-- KSTREAM-KEY-SELECT-0000000012
+    Sink: KSTREAM-SINK-0000000011 (topic: detected-situations)
+      <-- KSTREAM-MAP-0000000010
+    Sink: KSTREAM-SINK-0000000024 (topic: KSTREAM-KEY-SELECT-0000000021-repartition)
+      <-- KSTREAM-FILTER-0000000025
+    Sink: KSTREAM-SINK-0000000027 (topic: KSTREAM-KEY-SELECT-0000000023-repartition)
+      <-- KSTREAM-FILTER-0000000028
+    Sink: retrain-batch-store-repartition-sink (topic: retrain-batch-store-repartition)
+      <-- retrain-batch-store-repartition-filter
+    Sink: trending-views-store-repartition-sink (topic: trending-views-store-repartition)
+      <-- trending-views-store-repartition-filter
+
+  Sub-topology: 1
+    Source: trending-views-store-repartition-source (topics: [trending-views-store-repartition])
+      --> KSTREAM-AGGREGATE-0000000013
+    Processor: KSTREAM-AGGREGATE-0000000013 (stores: [trending-views-store])
+      --> KTABLE-TOSTREAM-0000000017
+      <-- trending-views-store-repartition-source
+    Processor: KTABLE-TOSTREAM-0000000017 (stores: [])
+      --> KSTREAM-FILTER-0000000018
+      <-- KSTREAM-AGGREGATE-0000000013
+    Processor: KSTREAM-FILTER-0000000018 (stores: [])
+      --> KSTREAM-MAP-0000000019
+      <-- KTABLE-TOSTREAM-0000000017
+    Processor: KSTREAM-MAP-0000000019 (stores: [])
+      --> KSTREAM-SINK-0000000020
+      <-- KSTREAM-FILTER-0000000018
+    Sink: KSTREAM-SINK-0000000020 (topic: detected-situations)
+      <-- KSTREAM-MAP-0000000019
+
+  Sub-topology: 2
+    Source: KSTREAM-SOURCE-0000000026 (topics: [KSTREAM-KEY-SELECT-0000000021-repartition])
+      --> KSTREAM-WINDOWED-0000000030
+    Source: KSTREAM-SOURCE-0000000029 (topics: [KSTREAM-KEY-SELECT-0000000023-repartition])
+      --> KSTREAM-WINDOWED-0000000031
+    Processor: KSTREAM-WINDOWED-0000000030 (stores: [KSTREAM-JOINTHIS-0000000032-store])
+      --> KSTREAM-JOINTHIS-0000000032
+      <-- KSTREAM-SOURCE-0000000026
+    Processor: KSTREAM-WINDOWED-0000000031 (stores: [KSTREAM-JOINOTHER-0000000033-store])
+      --> KSTREAM-JOINOTHER-0000000033
+      <-- KSTREAM-SOURCE-0000000029
+    Processor: KSTREAM-JOINOTHER-0000000033 (stores: [KSTREAM-JOINTHIS-0000000032-store])
+      --> KSTREAM-MERGE-0000000034
+      <-- KSTREAM-WINDOWED-0000000031
+    Processor: KSTREAM-JOINTHIS-0000000032 (stores: [KSTREAM-JOINOTHER-0000000033-store])
+      --> KSTREAM-MERGE-0000000034
+      <-- KSTREAM-WINDOWED-0000000030
+    Processor: KSTREAM-MERGE-0000000034 (stores: [])
+      --> KSTREAM-FILTER-0000000035
+      <-- KSTREAM-JOINTHIS-0000000032, KSTREAM-JOINOTHER-0000000033
+    Processor: KSTREAM-FILTER-0000000035 (stores: [])
+      --> KSTREAM-MAP-0000000036
+      <-- KSTREAM-MERGE-0000000034
+    Processor: KSTREAM-MAP-0000000036 (stores: [])
+      --> KSTREAM-SINK-0000000037
+      <-- KSTREAM-FILTER-0000000035
+    Sink: KSTREAM-SINK-0000000037 (topic: detected-situations)
+      <-- KSTREAM-MAP-0000000036
+
+  Sub-topology: 3
+    Source: retrain-batch-store-repartition-source (topics: [retrain-batch-store-repartition])
+      --> KSTREAM-AGGREGATE-0000000044
+    Processor: KSTREAM-AGGREGATE-0000000044 (stores: [retrain-batch-store])
+      --> KTABLE-TOSTREAM-0000000048
+      <-- retrain-batch-store-repartition-source
+    Processor: KTABLE-TOSTREAM-0000000048 (stores: [])
+      --> KSTREAM-FILTER-0000000049
+      <-- KSTREAM-AGGREGATE-0000000044
+    Processor: KSTREAM-FILTER-0000000049 (stores: [])
+      --> KSTREAM-MAPVALUES-0000000050
+      <-- KTABLE-TOSTREAM-0000000048
+    Processor: KSTREAM-MAPVALUES-0000000050 (stores: [])
+      --> KSTREAM-SINK-0000000051
+      <-- KSTREAM-FILTER-0000000049
+    Sink: KSTREAM-SINK-0000000051 (topic: recommender-retrain)
+      <-- KSTREAM-MAPVALUES-0000000050

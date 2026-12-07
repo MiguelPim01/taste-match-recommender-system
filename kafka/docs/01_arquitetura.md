@@ -38,3 +38,27 @@ Os dados dos brokers ficam em volumes Docker. As matrizes usam bind mount em `ka
 ## Integração com treinamento
 
 O Compose da raiz usa os mesmos consumidores e tópicos para preencher bancos isolados em `kafka/data/yelp`. O treinamento lê essas matrizes, treina três modelos e publica um aviso de promoção. Os produtores sintéticos deste diretório continuam disponíveis no perfil `synthetic`.
+
+## Processamento de eventos complexos
+
+O módulo [`streams/cep-processor`](../streams/cep-processor/README.md) é um quarto consumidor dos três tópicos primitivos, escrito com a Kafka Streams DSL. Ele não grava matrizes: produz eventos derivados.
+
+```mermaid
+flowchart LR
+    VT[view-restaurant] --> CEP[cep-processor]
+    CT[comment-restaurant] --> CEP
+    RT[review-restaurant] --> CEP
+    CEP --> DS[detected-situations]
+    CEP --> RR[recommender-retrain]
+```
+
+| Situação | Tópico de saída | Operações |
+| --- | --- | --- |
+| `critical-review` | `detected-situations` | `filter` e `map`, sem estado |
+| `trending-restaurant` | `detected-situations` | `groupByKey`, tumbling window e `count` |
+| `interest-converted` | `detected-situations` | `join` com janela e relação de Allen `Before` |
+| Lote de interações | `recommender-retrain` | `merge`, `selectKey` e `aggregate` com state store |
+
+`detected-situations` tem três partições, replicação 3 e usa `restaurant_id` como chave. O contrato do envelope está em [`docs/trabalho_2/04_contratos_e_configuracao.md`](../../docs/trabalho_2/04_contratos_e_configuracao.md); as topologias, em [`docs/trabalho_2/03_situacoes_e_topologias.md`](../../docs/trabalho_2/03_situacoes_e_topologias.md).
+
+Por ser uma aplicação Kafka Streams, ela mantém os próprios tópicos internos de repartição e changelog, com o prefixo do `application.id` `taste-match-cep-v1`.

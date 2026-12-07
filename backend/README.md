@@ -88,6 +88,7 @@ As cinco fases estão prontas:
 
 - **Fase 4:** painel do ciclo de treino (`GET /api/dashboard`), projeção de `recommender-retrain` e `recommender-ready`, avisos SSE `retrain.requested` e `model.ready` e o atalho `POST /api/admin/retrain`.
 - **Fase 5:** teste de contrato com os consumidores Java, atraso do projetor no `health`, rota de categorias para o filtro do app e o frontend no mesmo Compose.
+- **Fase 6:** projeção de `detected-situations`, o tópico que a aplicação Kafka Streams do Trabalho 2 publica: tabela `detected_situations`, `recent_situations` no painel e o aviso SSE `situation.detected`.
 - **Extras:** simulador de interações para teste (`POST /api/me/simulate`), gerador de carga em perfis sorteados (`/api/admin/load`) e contagem de categorias por perfil (`GET /api/me/categories`), usados pelas telas “Para você” e “Minha atividade”.
 
 ## Papel do backend
@@ -95,8 +96,8 @@ As cinco fases estão prontas:
 | Faz | Como |
 | --- | --- |
 | **Publica** | Recebe as ações do app (ver, comentar, avaliar), valida pelo contrato v1 e publica nos três tópicos que já existem. Só responde depois que o Kafka confirma a gravação. |
-| **Projeta** | Consome os tópicos com um grupo próprio e mantém um banco de leitura: catálogo, histórico, médias ao vivo, recomendações, pedidos de treino e versões do modelo. |
-| **Avisa** | Mantém uma conexão SSE com cada navegador e empurra o que mudou: interação confirmada, treino pedido, modelo novo em uso, lista nova de recomendações. |
+| **Projeta** | Consome os tópicos com um grupo próprio e mantém um banco de leitura: catálogo, histórico, médias ao vivo, recomendações, pedidos de treino, versões do modelo e as situações detectadas. |
+| **Avisa** | Mantém uma conexão SSE com cada navegador e empurra o que mudou: interação confirmada, situação detectada, treino pedido, modelo novo em uso, lista nova de recomendações. |
 
 **Regra principal:** toda interação passa pelo Kafka antes de aparecer em qualquer tela, inclusive na tela de quem a fez.
 
@@ -116,11 +117,12 @@ flowchart LR
         R[review-restaurant]
     end
     CONS["Consumidores Java<br/>matrizes no SQLite"]
-    MON["Monitor<br/>soma os eventos novos"]
+    CEP["cep-processor<br/>Kafka Streams"]
     WRK["Worker<br/>3 NeuMF · MLflow"]
     PUB["Publicador<br/>novo"]
     subgraph DER["Tópicos derivados"]
         RT["recommender-retrain<br/>evento complexo"]
+        DS["detected-situations<br/>situações de interesse"]
         RD[recommender-ready]
         UR["user-recommendations<br/>novo"]
     end
@@ -129,8 +131,9 @@ flowchart LR
     BE -->|publica| PRIM
     PRIM -->|consome| BE
     PRIM -->|consomem| CONS
-    CONS -->|lê o SQLite| MON
-    MON -->|publica| RT
+    PRIM -->|consome| CEP
+    CEP -->|publica| RT
+    CEP -->|publica| DS
     RT --> WRK
     WRK -->|publica| RD
     RD --> PUB
@@ -140,22 +143,33 @@ flowchart LR
 
 Cada tópico derivado é publicado por uma etapa e consumido pela seguinte. O backend não chama nenhum outro serviço; tudo passa pelo Kafka.
 
-## Eventos primitivos e o evento complexo
+## Eventos primitivos e eventos derivados
 
-O enunciado pede eventos primitivos consumidos do Kafka e uma situação mais complexa, em que um consumidor infere conhecimento e publica um evento derivado. Por enquanto o projeto fica com o mínimo: os três primitivos de interação e, como evento complexo, o aviso de que já há dados novos suficientes para treinar o modelo.
+O enunciado pede eventos primitivos consumidos do Kafka e situações mais complexas, em que um consumidor infere conhecimento e publica um evento derivado. Os três primitivos de interação alimentam a aplicação Kafka Streams [`cep-processor`](../kafka/streams/cep-processor/README.md), que detecta quatro situações.
 
 | Evento | Tipo | Quem publica | Quem consome |
 | --- | --- | --- | --- |
-| `restaurant.viewed` | primitivo | backend (app) e replay do Yelp | consumidor de matriz e projetor do backend |
-| `restaurant.commented` | primitivo | backend (app) e replay do Yelp | consumidor de matriz e projetor do backend |
-| `restaurant.rated` | primitivo | backend (app) e replay do Yelp | consumidor de matriz e projetor do backend |
-| **`recommender.retrain.requested`** | **complexo** | monitor, quando a soma de eventos novos dos três tipos chega a `RETRAIN_MIN_EVENTS` (300) | worker e projetor do backend (painel) |
+| `restaurant.viewed` | primitivo | backend (app) e replay do Yelp | consumidor de matriz, `cep-processor` e projetor do backend |
+| `restaurant.commented` | primitivo | backend (app) e replay do Yelp | consumidor de matriz, `cep-processor` e projetor do backend |
+| `restaurant.rated` | primitivo | backend (app) e replay do Yelp | consumidor de matriz, `cep-processor` e projetor do backend |
+| **`recommender.retrain.requested`** | **complexo** | `cep-processor`, ao fechar um lote de `RETRAIN_MIN_EVENTS` (300) interações válidas | worker e projetor do backend (painel) |
+| **`situation.detected`** | **complexo** | `cep-processor`: avaliação crítica, restaurante em alta e interesse convertido | projetor do backend (painel) |
 | `model.ready` | derivado | worker, a cada treino concluído | publicador e projetor do backend |
 | `recommendations.generated` | derivado | publicador, uma lista por usuário | projetor do backend |
 
-A cada 10 segundos o monitor soma os eventos únicos aceitos nos três `processed_events` desde o último treino. Quando a soma chega a 300, ele publica o pedido de treino. No replay do Yelp, cada review vira uma avaliação, um comentário e de uma a três visualizações, então as visualizações são cerca de metade da soma. Quando o treino termina, o worker grava as contagens do retrato usado e a soma recomeça dali.
+O `cep-processor` lê os três tópicos, une os fluxos sob a chave `ensemble` e mantém numa state store as contagens acumuladas e o tamanho do lote corrente. Quando o lote chega a 300, ele publica o pedido e zera só o lote. No replay do Yelp, cada review vira uma avaliação, um comentário e de uma a três visualizações, então as visualizações são cerca de metade da soma. Quando o treino termina, o worker grava as contagens do retrato usado e confere se há interações novas suficientes antes de treinar de novo.
 
-**Ponto para a apresentação:** o monitor não lê o Kafka. Ele conta os eventos no `processed_events` dos três SQLite, que os consumidores Java preenchem ao consumir os tópicos. Dá para defender que consumidores e monitor formam juntos o consumidor que infere conhecimento. Se o professor cobrar consumo direto, o monitor pode assinar os três tópicos e contar `event_id` únicos com a mesma regra.
+**Ponto para a apresentação:** a detecção acontece em Kafka Streams, lendo os tópicos, e não no SQLite. O monitor da primeira etapa contava os `processed_events` das matrizes; ele continua no repositório, mas só sobe com `docker compose --profile legacy-monitor`, para que não existam dois produtores da mesma regra. O backend é apenas a projeção de leitura das detecções.
+
+### Situações detectadas
+
+| Situação | Regra | Operações da DSL |
+| --- | --- | --- |
+| `critical-review` | avaliação com `stars <= 2` | `filter` e `map`, sem estado |
+| `trending-restaurant` | 3 visualizações do mesmo restaurante numa janela de 60 s | `selectKey`, `groupByKey`, tumbling window e `count` |
+| `interest-converted` | visualização seguida de nota 4 ou 5 do mesmo usuário no mesmo restaurante, com `view.occurred_at < rating.occurred_at` | `join` com janela de 10 min e a relação de Allen `Before` |
+
+As três chegam no mesmo envelope `situation.detected`, pelo tópico `detected-situations` com chave `restaurant_id`. O projetor grava cada `event_id` uma única vez, o painel lê as 20 mais recentes em `GET /api/dashboard` e o hub manda `situation.detected` para todas as abas. Os limiares vêm do ambiente; o contrato está em [`docs/trabalho_2/04_contratos_e_configuracao.md`](../docs/trabalho_2/04_contratos_e_configuracao.md).
 
 ## Por dentro do backend
 
@@ -189,7 +203,7 @@ backend/
 │   ├── store.py           tabelas (SQLAlchemy)
 │   ├── seed.py            catalog.json e perfis do manifesto
 │   ├── kafka/producer.py  acks=all, idempotente, espera a entrega
-│   ├── kafka/projector.py tópicos → interactions e ratings, offset depois do commit
+│   ├── kafka/projector.py tópicos → interactions, ratings e situações, offset depois do commit
 │   ├── realtime/hub.py    filas SSE por aba e resumo de atividade a cada 1 s
 │   └── routes/            users, restaurants, interactions, me, stream, dashboard, health
 └── tests/                 rotas, contrato, projeção e hub, com um Kafka falso

@@ -59,12 +59,27 @@ Se uma das pessoas tiver mais experiência com Java/Kafka, ela deve assumir a Pe
 | D14 | Não alterar treinamento e MLflow | Não são requisitos novos e já funcionam | Aceita |
 | D15 | Exibir situações no dashboard existente | Menor trabalho e contexto já adequado | Aceita |
 | D16 | Não criar deduplicação semântica própria nos fluxos de entrada | Produtores idempotentes e IDs derivados determinísticos bastam para a entrega; uma state store adicional aumentaria o escopo | Aceita |
+| D17 | Ler de `latest` na primeira subida, não de `earliest` | A carga do Yelp tem milhares de eventos: em `earliest` o processador publicaria dezenas de pedidos de treino de uma vez e encheria o painel com detecções históricas antes da apresentação. Como `auto.offset.reset` só vale sem offset confirmado, a restauração do estado após reinício não muda | Aceita |
+| D18 | Emitir `detected_at` e `requested_at` com precisão de milissegundos | É a precisão que os produtores do backend já usam; a de nanossegundos do `Instant` apenas polui o painel e o Kafka UI | Aceita |
+| D19 | A carga inicial publica um pedido de treino único, com `source=seed-replay` | Lendo de `latest`, o processador não vê a carga histórica e não fecharia um lote a partir dela; sem o primeiro modelo o `replay live` espera pelo campeão para sempre. É um pedido de inicialização, não um detector: a regra recorrente continua só em Kafka Streams | Aceita |
 
 ## Questões que podem exigir revisão
 
 ### Volume de alertas da carga inicial
 
-Como o processador começa em `earliest`, pode gerar situações a partir da carga inicial. Se isso tornar o dashboard ruidoso, a primeira solução deve ser limitar a consulta às 20 mais recentes. Só adicionar um filtro por origem ou horário se a limitação não for suficiente.
+Resolvido por D17. A carga do Yelp publica milhares de eventos antes de o `cep-processor` subir. Em `earliest` isso produziria uma detecção por avaliação histórica de 1 ou 2 estrelas e um pedido de treino a cada 300 eventos, dezenas deles em sequência, com `detected_at` igual ao horário do processamento e não ao do evento. O serviço passou a ler de `latest`: o tópico `detected-situations` começa vazio e cada detecção vista na apresentação é a da ação demonstrada. A consulta limitada às 20 mais recentes continua valendo como proteção do painel.
+
+Uma execução que queira analisar o histórico do Yelp define `STREAMS_AUTO_OFFSET_RESET=earliest` e um `STREAMS_APPLICATION_ID` novo, para que o grupo não tenha offsets confirmados.
+
+### Primeiro treino com a leitura em `latest`
+
+O monitor da etapa 1 pedia o primeiro treino assim que a carga entrava nas matrizes, porque a regra dele era "não há campeão **ou** há 300 eventos novos". O `cep-processor` só conhece a segunda metade dessa regra e, por D17, não lê a carga histórica. Por isso o `replay seed` passou a publicar um pedido único com `source=seed-replay` depois de `_wait_for_seed`, com `event_id` derivado das contagens das matrizes para não duplicar na projeção. Em subidas seguintes o replay nem executa, e a verificação do campeão deixa o pedido de fora caso execute.
+
+### O contador do painel e o lote do processador não compartilham a origem
+
+O painel calcula "eventos novos" como o total projetado menos o retrato do modelo em uso, enquanto o `cep-processor` conta as interações que ele consumiu desde o último lote fechado. Os dois usam `RETRAIN_MIN_EVENTS=300`, mas partem de marcos diferentes: depois de um treino o painel volta a zero e o lote do processador fica onde estava. O número grande do painel é, portanto, a distância até o próximo treino pela contagem do backend, e não o estado da state store.
+
+Durante a demonstração com o gerador de carga a diferença é pequena, porque os dois contam o mesmo fluxo. Expor o lote exato exigiria consultas interativas à state store, que estão fora do escopo (ver [01](01_requisitos_e_escopo.md)). Se a divergência incomodar, a alternativa menor é o painel contar os eventos projetados desde o último pedido de treino em vez do último modelo.
 
 ### Cache das state stores
 

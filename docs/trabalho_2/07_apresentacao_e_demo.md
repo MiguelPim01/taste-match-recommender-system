@@ -35,7 +35,7 @@ Antes da aula:
 1. Executar uma subida limpa do ambiente.
 2. Confirmar todos os containers com `docker compose ps`.
 3. Abrir previamente frontend, Kafka UI e, opcionalmente, logs do `cep-processor`.
-4. Confirmar que `detected-situations` está vazio ou saber explicar os eventos da carga inicial.
+4. Confirmar que `detected-situations` está vazio: na primeira subida o processador lê de `latest` e ignora a carga histórica do Yelp.
 5. Entrar com um perfil Yelp.
 
 ### Etapa 1 - Avaliação crítica
@@ -64,7 +64,7 @@ Antes da aula:
 ### Etapa 4 - Evento composto de retreinamento
 
 1. Manter o gerador de carga ligado.
-2. Mostrar o contador chegando ao limiar configurado.
+2. Mostrar o contador do painel se aproximando do limiar configurado. Ele conta os eventos projetados desde o modelo em uso; o lote fica na state store do processador, então os dois números são próximos, mas não idênticos.
 3. Mostrar `recommender.retrain.requested` com `source=kafka-streams`.
 4. Mostrar o pedido de treino no painel.
 5. Se o treino terminar a tempo, mostrar `model.ready`; caso contrário, encerrar após provar que o worker aceitou o pedido.
@@ -86,7 +86,7 @@ Preparar antes da aula:
 
 - capturas do Kafka UI com uma mensagem de cada situação;
 - captura do dashboard com as três situações;
-- saída de `Topology#describe()`;
+- saída de `Topology#describe()`, já versionada em [`topologia.txt`](topologia.txt);
 - resultado dos testes da topologia;
 - uma execução de retreinamento já concluída no MLflow;
 - logs curtos do `cep-processor` e do worker.
@@ -114,6 +114,10 @@ Porque a etapa 2 exige que o evento composto seja detectado pelo Kafka Streams. 
 ### Por que não usar `occurred_at` como timestamp de toda a janela?
 
 O projeto reproduz eventos Yelp históricos. Usar esses horários diretamente prejudicaria a demonstração ao vivo. A janela usa o timestamp Kafka; a regra de Allen continua usando `occurred_at`.
+
+### Por que o processador não lê os tópicos desde o início?
+
+A carga do Yelp publica milhares de eventos antes de o serviço subir. Lendo de `earliest`, ele publicaria um pedido de treino a cada 300 eventos históricos e uma detecção por cada avaliação antiga de 1 ou 2 estrelas, todas com o horário do processamento. Como `auto.offset.reset` só é consultado quando o grupo ainda não tem offset confirmado, ler de `latest` não muda a recuperação do estado depois de um reinício.
 
 ### A solução é exatamente uma vez?
 
