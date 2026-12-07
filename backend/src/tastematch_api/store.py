@@ -110,6 +110,26 @@ class ModelVersion(Base):
     created_ts: Mapped[float] = mapped_column(Float, index=True)
 
 
+class DetectedSituation(Base):
+    """Situations the cep-processor published on detected-situations; the event_id is the deduplication key."""
+
+    __tablename__ = "detected_situations"
+    __table_args__ = (Index("ix_situations_recent", "detected_ts", "event_id"),)
+
+    event_id: Mapped[str] = mapped_column(String, primary_key=True)
+    situation: Mapped[str] = mapped_column(String)
+    severity: Mapped[str] = mapped_column(String)
+    detected_at: Mapped[str] = mapped_column(String)
+    detected_ts: Mapped[float] = mapped_column(Float)
+    user_id: Mapped[str | None] = mapped_column(String)
+    restaurant_id: Mapped[str] = mapped_column(String)
+    interval_start: Mapped[str | None] = mapped_column(String)
+    interval_end: Mapped[str | None] = mapped_column(String)
+    allen_relation: Mapped[str | None] = mapped_column(String)
+    source_event_ids: Mapped[str] = mapped_column(String)  # JSON: IDs dos eventos primitivos
+    details: Mapped[str] = mapped_column(String)  # JSON: métricas da situação
+
+
 def create_db_engine(url: str) -> Engine:
     sqlite = url.startswith("sqlite")
     engine = create_engine(url, connect_args={"check_same_thread": False} if sqlite else {})

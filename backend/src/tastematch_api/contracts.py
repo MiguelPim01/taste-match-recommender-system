@@ -1,10 +1,10 @@
-"""Events v1 the backend reads and writes: interactions (kafka/docs/02) and the training lifecycle topics."""
+"""Events v1 the backend reads and writes: interactions (kafka/docs/02), the training lifecycle and the CEP situations."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
@@ -75,6 +75,7 @@ KINDS_BY_TOPIC = {kind.topic: kind for kind in (VIEW, COMMENT, REVIEW)}
 RECOMMENDATIONS_TOPIC = "user-recommendations"
 RETRAIN_TOPIC = "recommender-retrain"
 READY_TOPIC = "recommender-ready"
+SITUATIONS_TOPIC = "detected-situations"
 
 
 class RecommendationsEvent(BaseModel):
@@ -99,6 +100,39 @@ class RetrainRequestedEvent(BaseModel):
     source: str | None = None
     observed_counts: dict[str, int] | None = None
     force: bool = False
+
+
+Situation = Literal["critical-review", "trending-restaurant", "interest-converted"]
+Severity = Literal["info", "warning"]
+
+SITUATION_LABELS: dict[str, str] = {
+    "critical-review": "Avaliação crítica",
+    "trending-restaurant": "Restaurante em alta",
+    "interest-converted": "Interesse convertido",
+}
+
+
+class SituationDetectedEvent(BaseModel):
+    """One envelope for the three situations the Kafka Streams cep-processor detects (docs/trabalho_2/04)."""
+
+    schema_version: Literal[1] = 1
+    event_id: NonBlank
+    type: Literal["situation.detected"]
+    situation: Situation
+    severity: Severity
+    detected_at: Instant
+    user_id: NonBlank | None = None
+    restaurant_id: NonBlank
+    interval_start: Instant | None = None
+    interval_end: Instant | None = None
+    # "before" na conversão; as demais situações não comparam dois intervalos.
+    allen_relation: str | None = None
+    source_event_ids: list[NonBlank]
+    details: dict[str, Any]
+
+    def summary(self) -> dict[str, Any]:
+        """What the dashboard and the SSE event carry: everything but the envelope fields."""
+        return self.model_dump(exclude={"schema_version", "type"})
 
 
 class ModelReadyEvent(BaseModel):

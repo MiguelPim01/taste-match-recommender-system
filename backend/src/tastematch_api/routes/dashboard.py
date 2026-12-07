@@ -1,10 +1,12 @@
-"""Training cycle dashboard: event rate, distance to the next training, requests and models; plus the retrain shortcut."""
+"""Training cycle dashboard: event rate, distance to the next training, requests, models and the situations the CEP
+detected; plus the retrain shortcut."""
 
 from __future__ import annotations
 
 import json
 import time
 from datetime import datetime, timezone
+from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -15,7 +17,7 @@ from sqlalchemy.orm import Session
 from tastematch_api.contracts import COMMENT, RETRAIN_TOPIC, REVIEW, VIEW, RetrainRequestedEvent, utc_now
 from tastematch_api.deps import Db, IdempotencyKey, Pub
 from tastematch_api.kafka.producer import PublishError
-from tastematch_api.store import Interaction, ModelVersion, RetrainRequest
+from tastematch_api.store import DetectedSituation, Interaction, ModelVersion, RetrainRequest
 
 
 router = APIRouter(prefix="/api", tags=["painel"])
@@ -23,6 +25,8 @@ router = APIRouter(prefix="/api", tags=["painel"])
 # Same names the training uses in observed_counts and trained_until_counts.
 SIGNALS = {VIEW.event_type: "views", COMMENT.event_type: "comments", REVIEW.event_type: "reviews"}
 WINDOW_MINUTES = 15
+# O painel mostra só as últimas; a carga inicial do Yelp pode render muitas detecções.
+RECENT_SITUATIONS = 20
 
 
 class MinuteCount(BaseModel):
@@ -71,6 +75,30 @@ class RecentEvent(BaseModel):
     recorded_at: str
 
 
+class SituationOut(BaseModel):
+    """Same shape as the SSE situation.detected, so the app renders both with one component."""
+
+    event_id: str
+    situation: str
+    severity: str
+    detected_at: str
+    user_id: str | None
+    restaurant_id: str
+    interval_start: str | None
+    interval_end: str | None
+    allen_relation: str | None
+    source_event_ids: list[str]
+    details: dict[str, Any]
+
+    @classmethod
+    def of(cls, row: DetectedSituation) -> SituationOut:
+        return cls(event_id=row.event_id, situation=row.situation, severity=row.severity,
+                   detected_at=row.detected_at, user_id=row.user_id, restaurant_id=row.restaurant_id,
+                   interval_start=row.interval_start, interval_end=row.interval_end,
+                   allen_relation=row.allen_relation, source_event_ids=json.loads(row.source_event_ids),
+                   details=json.loads(row.details))
+
+
 class Dashboard(BaseModel):
     totals: dict[str, int]
     events_per_minute: list[MinuteCount]
@@ -80,6 +108,7 @@ class Dashboard(BaseModel):
     retrain_requests: list[RetrainRequestOut]
     request_after_last_model: bool
     recent_events: list[RecentEvent]
+    recent_situations: list[SituationOut]
 
 
 class RetrainAccepted(BaseModel):
@@ -117,6 +146,10 @@ def dashboard(request: Request, db: Db) -> Dashboard:
             recorded_at=_iso(item.recorded_ts),
         ) for item in db.scalars(select(Interaction)
                                  .order_by(Interaction.recorded_ts.desc(), Interaction.event_id.desc()).limit(14))],
+        recent_situations=[SituationOut.of(row) for row in db.scalars(
+            select(DetectedSituation)
+            .order_by(DetectedSituation.detected_ts.desc(), DetectedSituation.event_id.desc())
+            .limit(RECENT_SITUATIONS))],
     )
 
 

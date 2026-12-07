@@ -1,4 +1,4 @@
-"""Kafka consumer that projects interactions, recommendation lists and the training lifecycle into the read model."""
+"""Kafka consumer that projects interactions, lists, the training lifecycle and the CEP situations into the read model."""
 
 from __future__ import annotations
 
@@ -15,28 +15,32 @@ from sqlalchemy import Connection, Engine, and_, or_, select
 from sqlalchemy.dialects.sqlite import insert
 
 from tastematch_api.contracts import (KINDS_BY_TOPIC, READY_TOPIC, RECOMMENDATIONS_TOPIC, RETRAIN_TOPIC, REVIEW,
-                                      InteractionEvent, ModelReadyEvent, RecommendationsEvent, RetrainRequestedEvent,
-                                      epoch)
-from tastematch_api.store import Interaction, ModelVersion, Rating, Recommendation, RetrainRequest
+                                      SITUATIONS_TOPIC, InteractionEvent, ModelReadyEvent, RecommendationsEvent,
+                                      RetrainRequestedEvent, SituationDetectedEvent, epoch)
+from tastematch_api.store import (DetectedSituation, Interaction, ModelVersion, Rating, Recommendation,
+                                  RetrainRequest)
 
 
 LOG = logging.getLogger(__name__)
 
-ProjectedEvent = InteractionEvent | RecommendationsEvent | RetrainRequestedEvent | ModelReadyEvent
+ProjectedEvent = (InteractionEvent | RecommendationsEvent | RetrainRequestedEvent | ModelReadyEvent
+                  | SituationDetectedEvent)
 
 
 @dataclass(frozen=True)
 class Feed:
     model: type[BaseModel]
     event_type: str
-    keyed_by_user: bool = True  # os tópicos do treino usam a chave "ensemble"
+    # Campo que a chave Kafka precisa repetir; os tópicos do treino usam a chave constante "ensemble".
+    key_field: str | None = "user_id"
 
 
 FEEDS = {
     **{kind.topic: Feed(kind.model, kind.event_type) for kind in KINDS_BY_TOPIC.values()},
     RECOMMENDATIONS_TOPIC: Feed(RecommendationsEvent, "recommendations.generated"),
-    RETRAIN_TOPIC: Feed(RetrainRequestedEvent, "recommender.retrain.requested", keyed_by_user=False),
-    READY_TOPIC: Feed(ModelReadyEvent, "model.ready", keyed_by_user=False),
+    RETRAIN_TOPIC: Feed(RetrainRequestedEvent, "recommender.retrain.requested", key_field=None),
+    READY_TOPIC: Feed(ModelReadyEvent, "model.ready", key_field=None),
+    SITUATIONS_TOPIC: Feed(SituationDetectedEvent, "situation.detected", key_field="restaurant_id"),
 }
 
 
@@ -85,7 +89,7 @@ def _decode(record: Record) -> ProjectedEvent | None:
     except ValidationError as error:
         LOG.warning("Evento ignorado em %s: %s", record.topic, error.errors()[0]["msg"])
         return None
-    if event.type != feed.event_type or (feed.keyed_by_user and record.key != event.user_id):
+    if event.type != feed.event_type or (feed.key_field and record.key != getattr(event, feed.key_field)):
         LOG.warning("Evento %s ignorado: tipo ou chave Kafka diferentes do contrato", event.event_id)
         return None
     return event
@@ -98,6 +102,8 @@ def _save(connection: Connection, event: ProjectedEvent, recorded_ts: float) -> 
         return _save_retrain_request(connection, event)
     if isinstance(event, ModelReadyEvent):
         return _save_model(connection, event)
+    if isinstance(event, SituationDetectedEvent):
+        return _save_situation(connection, event)
     return _save_interaction(connection, event, recorded_ts)
 
 
@@ -144,6 +150,17 @@ def _save_retrain_request(connection: Connection, event: RetrainRequestedEvent) 
         event_id=event.event_id, requested_at=event.requested_at, requested_ts=epoch(event.requested_at),
         source=event.source, force=event.force,
         observed_counts=json.dumps(event.observed_counts) if event.observed_counts is not None else None,
+    ).on_conflict_do_nothing()).rowcount)
+
+
+def _save_situation(connection: Connection, event: SituationDetectedEvent) -> bool:
+    """The cep-processor may redeliver a situation; the deterministic event_id keeps it to one row."""
+    return bool(connection.execute(insert(DetectedSituation).values(
+        event_id=event.event_id, situation=event.situation, severity=event.severity,
+        detected_at=event.detected_at, detected_ts=epoch(event.detected_at), user_id=event.user_id,
+        restaurant_id=event.restaurant_id, interval_start=event.interval_start, interval_end=event.interval_end,
+        allen_relation=event.allen_relation, source_event_ids=json.dumps(event.source_event_ids),
+        details=json.dumps(event.details),
     ).on_conflict_do_nothing()).rowcount)
 
 

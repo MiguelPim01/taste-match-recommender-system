@@ -71,3 +71,39 @@ def test_retrain_shortcut_answers_503_when_kafka_is_down(client, publisher):
 
     assert response.status_code == 503
     assert response.headers["Retry-After"] == "5"
+
+
+def _situation(event_id, situation, detected_at, **overrides):
+    payload = {"schema_version": 1, "event_id": event_id, "type": "situation.detected", "situation": situation,
+               "severity": "warning" if situation == "critical-review" else "info", "detected_at": detected_at,
+               "user_id": "yelp-a", "restaurant_id": "r-pizza", "source_event_ids": ["review-1"],
+               "details": {"stars": 2}}
+    return payload | overrides
+
+
+def test_dashboard_lists_the_newest_situations_first(client, publisher, eventually):
+    for index in range(22):
+        publisher.append("detected-situations", "r-pizza",
+                         _situation(f"situation:critical-review:review-{index:02d}", "critical-review",
+                                    f"2026-12-06T20:{index:02d}:00Z"))
+    publisher.append("detected-situations", "r-sushi",
+                     _situation("situation:converted:view-1:review-9", "interest-converted",
+                                "2026-12-06T21:00:00Z", restaurant_id="r-sushi", allen_relation="before",
+                                interval_start="2026-12-06T20:59:10Z", interval_end="2026-12-06T20:59:50Z",
+                                source_event_ids=["view-1", "review-9"], details={"stars": 5}))
+
+    body = eventually(lambda: len((page := client.get("/api/dashboard").json())["recent_situations"]) == 20 and page)
+
+    situations = body["recent_situations"]
+    assert [item["detected_at"] for item in situations] == sorted(
+        (item["detected_at"] for item in situations), reverse=True)
+    first = situations[0]
+    assert (first["situation"], first["restaurant_id"], first["allen_relation"]) == \
+        ("interest-converted", "r-sushi", "before")
+    assert first["source_event_ids"] == ["view-1", "review-9"]
+    assert first["details"] == {"stars": 5}
+    assert situations[1]["situation"] == "critical-review"
+
+
+def test_dashboard_starts_without_situations(client):
+    assert client.get("/api/dashboard").json()["recent_situations"] == []

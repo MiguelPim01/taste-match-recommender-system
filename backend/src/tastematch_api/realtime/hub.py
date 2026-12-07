@@ -9,7 +9,8 @@ from collections.abc import AsyncIterator
 
 from fastapi.sse import ServerSentEvent
 
-from tastematch_api.contracts import InteractionEvent, ModelReadyEvent, RecommendationsEvent, RetrainRequestedEvent
+from tastematch_api.contracts import (InteractionEvent, ModelReadyEvent, RecommendationsEvent,
+                                      RetrainRequestedEvent, SituationDetectedEvent)
 from tastematch_api.kafka.projector import Projected
 
 
@@ -75,6 +76,8 @@ class Hub:
                 self._broadcast(ServerSentEvent(event="model.ready", data={
                     "run_id": event.run_id, "metric_name": event.metric_name, "metric_value": event.metric_value,
                     "created_at": event.created_at, "trained_until_total": sum(event.trained_until_counts.values())}))
+            elif isinstance(event, SituationDetectedEvent):
+                self._broadcast(ServerSentEvent(event="situation.detected", data=event.summary()))
             elif isinstance(event, RecommendationsEvent):
                 self._send(event.user_id, ServerSentEvent(event="recommendations.updated", data={
                     "run_id": event.run_id, "generated_at": event.generated_at, "count": len(event.items)}))

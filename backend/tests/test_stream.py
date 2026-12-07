@@ -2,7 +2,8 @@ import asyncio
 
 import pytest
 
-from tastematch_api.contracts import REVIEW, ModelReadyEvent, RecommendationsEvent, RetrainRequestedEvent
+from tastematch_api.contracts import (REVIEW, ModelReadyEvent, RecommendationsEvent, RetrainRequestedEvent,
+                                      SituationDetectedEvent)
 from tastematch_api.kafka.projector import Projected
 from tastematch_api.realtime.hub import Hub
 
@@ -100,5 +101,36 @@ def test_training_events_reach_every_tab():
             assert (requested.event, requested.data["observed_total"]) == ("retrain.requested", 300)
             assert (ready.event, ready.data["metric_value"], ready.data["trained_until_total"]) == \
                 ("model.ready", 0.5, 300)
+
+    asyncio.run(scenario())
+
+
+def test_detected_situations_reach_every_tab():
+    async def scenario():
+        hub = Hub(asyncio.get_running_loop())
+        dashboard, member = hub.listen(None), hub.listen("yelp-a")
+        await anext(dashboard)
+        await anext(member)
+
+        hub.projected([Projected(SituationDetectedEvent(
+            event_id="situation:converted:view-1:review-2", type="situation.detected",
+            situation="interest-converted", severity="info", detected_at="2026-12-06T20:00:05Z",
+            user_id="yelp-b", restaurant_id="r-pizza", interval_start="2026-12-06T19:59:10Z",
+            interval_end="2026-12-06T20:00:04Z", allen_relation="before",
+            source_event_ids=["view-1", "review-2"], details={"stars": 5}), 0.0)])
+
+        for stream in (dashboard, member):
+            received = await asyncio.wait_for(anext(stream), 1)
+            assert received.event == "situation.detected"
+            assert received.data["situation"] == "interest-converted"
+            assert received.data["allen_relation"] == "before"
+            assert received.data["restaurant_id"] == "r-pizza"
+            assert "schema_version" not in received.data and "type" not in received.data
+
+        # Uma situação não é interação: não entra no resumo de atividade do painel.
+        hub.flush_activity(5.0)
+        for stream in (dashboard, member):
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(anext(stream), 0.1)
 
     asyncio.run(scenario())

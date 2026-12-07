@@ -3,8 +3,8 @@ import json
 from sqlalchemy import func, select
 
 from tastematch_api.kafka.projector import Record, project
-from tastematch_api.store import (Interaction, ModelVersion, Rating, Recommendation, RetrainRequest,
-                                  create_db_engine)
+from tastematch_api.store import (DetectedSituation, Interaction, ModelVersion, Rating, Recommendation,
+                                  RetrainRequest, create_db_engine)
 
 
 def _record(topic, key, **event):
@@ -108,3 +108,49 @@ def test_training_events_are_kept_once_whatever_the_key(tmp_path):
     with engine.connect() as connection:
         assert connection.scalar(select(func.count()).select_from(RetrainRequest)) == 1
         assert connection.scalar(select(ModelVersion.metric_value)) == 0.5
+
+
+def _situation(event_id, situation="critical-review", key="r-pizza", **overrides):
+    payload = {"schema_version": 1, "event_id": event_id, "type": "situation.detected", "situation": situation,
+               "severity": "warning" if situation == "critical-review" else "info",
+               "detected_at": "2026-12-06T20:00:05Z", "user_id": "u-1", "restaurant_id": "r-pizza",
+               "interval_start": "2026-12-06T19:59:10Z", "interval_end": "2026-12-06T20:00:04Z",
+               "allen_relation": None, "source_event_ids": ["view-123"], "details": {"stars": 2}}
+    return _record("detected-situations", key, **(payload | overrides))
+
+
+def test_each_situation_is_projected_once_with_its_fields(tmp_path):
+    engine = create_db_engine(f"sqlite:///{tmp_path / 'projection.db'}")
+    critical = _situation("situation:critical-review:review-1")
+    converted = _situation("situation:converted:view-1:review-2", situation="interest-converted",
+                           allen_relation="before", source_event_ids=["view-1", "review-2"], details={"stars": 5})
+    trending = _situation("situation:trending:r-pizza:1764000000000", situation="trending-restaurant", user_id=None,
+                          source_event_ids=[], details={"view_count": 3, "threshold": 3})
+
+    projected = project(engine, [critical, converted, trending, critical, converted])
+
+    assert [item.event.situation for item in projected] == \
+        ["critical-review", "interest-converted", "trending-restaurant"]
+    with engine.connect() as connection:
+        assert connection.scalar(select(func.count()).select_from(DetectedSituation)) == 3
+        row = connection.execute(select(DetectedSituation)
+                                 .where(DetectedSituation.situation == "interest-converted")).one()
+        assert (row.allen_relation, row.user_id, row.severity) == ("before", "u-1", "info")
+        assert json.loads(row.source_event_ids) == ["view-1", "review-2"]
+        assert json.loads(row.details) == {"stars": 5}
+        assert row.interval_start == "2026-12-06T19:59:10Z"
+
+
+def test_invalid_situations_are_skipped_without_blocking_the_batch(tmp_path):
+    engine = create_db_engine(f"sqlite:///{tmp_path / 'projection.db'}")
+    records = [
+        _situation("unknown-situation", situation="restaurant-closed"),
+        _situation("unknown-severity", severity="critical"),
+        _situation("wrong-key", key="r-sushi"),
+        _situation("wrong-type", type="situation.found"),
+        _situation("no-zone", detected_at="2026-12-06T20:00:05"),
+        _situation("no-restaurant", restaurant_id=" "),
+        _situation("situation:critical-review:review-9"),
+    ]
+
+    assert [item.event.event_id for item in project(engine, records)] == ["situation:critical-review:review-9"]
