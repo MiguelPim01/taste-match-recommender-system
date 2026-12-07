@@ -317,10 +317,12 @@ def main() -> None:
     elif args.command == "replay" and args.split == "seed":
         if _seed_published():
             LOG.info("Carga inicial já está nas matrizes; nada a publicar")
-            return
-        result = replay(RUNTIME / "sample" / "seed.jsonl")
-        LOG.info("Eventos publicados: %s", result)
-        _wait_for_seed(result)
+        else:
+            result = replay(RUNTIME / "sample" / "seed.jsonl")
+            LOG.info("Eventos publicados: %s", result)
+            _wait_for_seed(result)
+        # Também quando a carga já estava publicada: um ambiente que subiu antes e nunca treinou
+        # ficaria sem campeão para sempre. O pedido é idempotente e só sai se ainda não houver modelo.
         _request_first_training()
     elif args.command == "replay":
         path = RUNTIME / "sample" / "live.jsonl"
